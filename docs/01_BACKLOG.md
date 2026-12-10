@@ -4,7 +4,17 @@
 > histórica, no cola: lo que sobreviva de ellas se copia aquí **con su origen**.
 >
 > Estados: `## Ahora` (WIP, ideal 1) · `## Siguiente` (comprometido) · `## Después` ·
-> `## Bloqueado` (nombra a QUIÉN desbloquea) · `## Decisión del dueño`
+> `## Bloqueado` (nombra a QUIÉN desbloquea) · `- [ ] **El selftest no prueba el tooling regenerado** — las 3 recetas del selftest instalan el tooling de
+  `tooling-ref` por defecto (`v2`), no el del commit: una regeneracion de `tools/requirements-*.txt` nunca
+  corre en CI antes de publicarse. Pasar `tooling-ref: ${{ github.sha }}` (o el head del PR) en el selftest.
+  · origen: `docs/reviews/ROLE-REVIEW-2026-12-10-ref-verify-php.md` (M1)
+
+- [ ] **Prueba del SAST full-estricto con `ref`** — ningun test cubre `verify-php.yml` «ref pedido → full-estricto»:
+  un mutante que quite ese bloque pasa el CI (los PR van a `main`, que ya es gateada). Fixture de decision con
+  `ref` sobre una rama no gateada. Tambien cubrir el camino de `ref` vacia antes del merge (hoy solo en push).
+  · origen: `docs/reviews/ROLE-REVIEW-2026-12-10-ref-verify-php.md` (M3, M4)
+
+## Decisión del dueño`
 
 ## Ahora
 
@@ -76,14 +86,15 @@ _Sin trabajo activo declarado. El siguiente que arranque se mueve aquí._
   sigue exactamente igual.
   · origen: `docs/bitacoras/BITACORA-2026-08-05-paths-solo-docs.md`
 
-- [ ] **Quitar las 6 excepciones de pip-audit del selftest cuando semgrep suba sus pins** — el
-  selftest declara `mcp` 1.29.0 (4 CVE) y `opentelemetry-api` 1.37.0 (CVE-2026-114603 y
-  CVE-2026-126360, esta ultima del 2026-11-12) en `.github/workflows/selftest.yml`. Sus parches
-  existen (mcp 1.30.0, opentelemetry-api 1.45.2) pero semgrep (hasta 1.186.0) fija `mcp==1.29.0` y
-  `opentelemetry-api~=1.37.0`. **Revisar a mas tardar el 2026-12-02**: si hay semgrep nuevo, regenerar
-  `tools/requirements-semgrep.txt` y borrar la linea; si no, renovar la fecha aqui. Las excepciones
-  no caducan solas (no estan cableadas a `tools/audit-exceptions.sh`). **Desbloquea: upstream
-  (semgrep).**
+- [ ] **Quitar las 6 excepciones de pip-audit del selftest cuando semgrep suba sus pins** — desde el
+  2026-12-10 (semgrep 1.188.0) el selftest declara `mcp` 1.29.0 (5 CVE, parche 1.30.0) y `wcmatch` 8.5.2
+  (CVE-2026-132276, parche 11.2) en `.github/workflows/selftest.yml`; `opentelemetry-api` ya no (1.45.3).
+  semgrep 1.188.0 fija `mcp==1.29.0` y `wcmatch>=8.3,<9`. **Revisar a mas tardar el 2027-01-10**: si hay
+  semgrep nuevo, regenerar `tools/requirements-semgrep.txt` y borrar los IDs; si no, renovar la fecha.
+  La fecha del 2026-12-02 se paso sin revisar y el selftest quedo rojo por CVE nuevas: por eso la
+  caducidad debe ser automatica (dwadrian-labs/fabrica#3388 y #2881; regeneracion en #3358: su opcion (a),
+  instalar semgrep sin mcp, no es viable, `semgrep scan` cae con ModuleNotFoundError).
+  **Desbloquea: upstream (semgrep).**
   · origen: `docs/reviews/ROLE-REVIEW-2026-11-18-selftest-python-otel.md`
 
 ## Decisión del dueño

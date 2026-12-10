@@ -82,6 +82,22 @@ el paso `npm audit` la respeta; la tabla es la **única fuente** y no hay input 
   PR: la revisión humana de esa fila es el control (por eso hay tope de 90 días y se lista en el log).
 - Pruebas: `bash tests/npm-audit-excepciones.test.sh`.
 
+## Verificar un commit elegido (input `ref`, verify-php)
+
+Un flujo de publicación puede volver a verificar **exactamente** el commit que va a publicar:
+
+```yaml
+    with:
+      ref: ${{ inputs.sha }}   # SHA completo de 40; vacío = el commit del evento (lo de siempre)
+```
+
+Con `ref`, la receta descarga ese commit, falla cerrado si el formato no es un SHA de 40 o si lo
+descargado no coincide, y el SAST ERROR corre **full-estricto** sobre ese commit (sin baseline), en
+cualquier rama (con `ref` se ignora `strict-on-gated: false`). Salvedad: si el alcance marca el cambio
+como solo documentación, el SAST se salta igual que sin `ref`. El tooling sigue en `tooling-ref`. Con
+`ref` vacío no cambia nada. `ref` entra al grupo de `concurrency`: verificaciones de commits distintos
+en la misma rama no se cancelan entre sí.
+
 ## Runner propio (input `runs-on`)
 
 Todo job de las tres recetas elige su runner con el input `runs-on` (JSON). Sin pasarlo, corre en
@@ -185,7 +201,7 @@ Docker y gitleaks no hacen falta: los secretos los escanea Semgrep.
 ## Garantías de seguridad / costo (por qué no se dispara solo ni cobra de más)
 
 - **`timeout-minutes: 15`** por job — tope duro, nada se va de largo.
-- **`concurrency` + `cancel-in-progress`** — un push nuevo cancela el anterior; no se acumulan minutos.
+- **`concurrency` + `cancel-in-progress`** — un push nuevo cancela el anterior; no se acumulan minutos (salvo verify-php con `ref` distinta, que no se cancela: ver arriba).
 - **No auto-loop:** un push hecho por `GITHUB_TOKEN` no re-dispara workflows (garantía nativa de Actions).
 - **Actions pineadas por SHA** (no por tag móvil) — inmune a un tag repointeado maliciosamente.
 - **Semgrep sin `--config auto`** (que hace lookup de red gated por login); se usan rulesets `p/...`.
