@@ -58,9 +58,19 @@ on:
           que consuma la receta por otro alias debe pasar el suyo.
         type: string
         default: 'v2'
+      ref:
+        description: >-
+          Commit (SHA) del repo que llama que se verifica. Vacio = el commit del evento (igual que
+          antes). Lo usa un flujo de publicacion para volver a verificar EXACTAMENTE el commit
+          que va a publicar (fabrica#3388). Solo cambia el checkout del codigo y el HEAD del
+          alcance; el checkout del tooling sigue en tooling-ref.
+        type: string
+        required: false
+        default: ''
 
 concurrency:
-  group: verify-php-${{ github.workflow }}-${{ github.ref }}
+  # inputs.ref en el grupo: dos publicaciones de commits distintos en la misma rama no se cancelan (fabrica#3388).
+  group: verify-php-${{ github.workflow }}-${{ github.ref }}-${{ inputs.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -145,9 +155,26 @@ jobs:
           # workspace, en el MISMO job donde corre el `pip install` de tooling cuyas deps
           # transitivas no estan pineadas por hash. Nada aqui usa el token para git: solo
           # merge-base, cat-file y --baseline-commit, todo local.
+          # ref vacia = el commit del evento (comportamiento de siempre). fabrica#3388.
+          ref: ${{ inputs.ref }}
           persist-credentials: false
           fetch-depth: 0
           filter: blob:none   # grafo completo para merge-base; blobs on-demand (barato en repos grandes)
+
+      # fabrica#3388: con `ref`, el checkout DEBE ser exactamente ese commit (SHA completo). Falla cerrado
+      # si el formato no es un SHA de 40 o si lo descargado no coincide: protege en produccion y es la
+      # prueba del selftest (en un PR, el commit del evento es el merge, distinto del head pedido).
+      - name: Verificar el commit pedido (ref)
+        if: inputs.ref != ''
+        env:
+          INPUT_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          case "$INPUT_REF" in *[!0-9a-f]*) echo "::error::ref debe ser un SHA completo (40 hex en minusculas)"; exit 1 ;; esac
+          [ "${#INPUT_REF}" -eq 40 ] || { echo "::error::ref debe ser un SHA completo de 40 caracteres"; exit 1; }
+          head="$(git rev-parse HEAD)"
+          [ "$head" = "$INPUT_REF" ] || { echo "::error::el checkout es $head y se pidio $INPUT_REF"; exit 1; }
+          echo "verificando exactamente $head"
 
       # Solo en runner ALOJADO (ver «Requisitos del runner»): ahi 3.12 esta en el tool cache.
       - name: Setup Python (para Semgrep)
@@ -276,7 +303,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BEFORE_SHA: ${{ github.event.before }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.sha }}
+          HEAD_SHA: ${{ inputs.ref || github.sha }}
         run: bash .watson-ci-tooling/.github/actions/alcance/alcance.sh
 
       # El checkout del tooling se borra ANTES de escanear: si no, semgrep analizaría el
@@ -305,6 +332,7 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           GATED_EXTRA: ${{ inputs.gated-branches }}
           GATED_STRICT: ${{ inputs.strict-on-gated }}
+          INPUT_REF: ${{ inputs.ref }}
         run: |
           set -uo pipefail   # OJO: el shell de Actions ya trae -e; el advisory usa `if` para no abortar.
           CONFIGS='--config p/security-audit --config p/php'
@@ -320,6 +348,13 @@ jobs:
             case "$TARGET_BRANCH" in $pat) GATED=true ;; esac
           done
           set +f
+          # fabrica#3388: verificar un commit elegido (publicacion o vuelta atras) es SIEMPRE full-estricto.
+          # Sin esto, en una rama no gateada el diff contra merge-base sale vacio o queda solo advisory.
+          if [ -n "$INPUT_REF" ]; then
+            echo "ref pedido ($INPUT_REF): SAST FULL-ESTRICTO sobre ese commit (sin baseline)."
+            semgrep scan $CONFIGS $COMMON --error .
+            exit 0
+          fi
           if [ "$GATED" = true ] && [ "$GATED_STRICT" != "false" ]; then
             echo "rama gateada ($TARGET_BRANCH): SAST FULL-ESTRICTO (sin baseline — deuda tambien bloquea)."
             semgrep scan $CONFIGS $COMMON --error .
